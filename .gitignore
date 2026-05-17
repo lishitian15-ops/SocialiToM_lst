@@ -5,3 +5,5 @@ dist/
 build/
 .eggs/
 *.egg
+.env
+pilot_outputs/

@@ -240,9 +240,19 @@ class SocialBeliefTracker:
         if target and affected_goal_desc:
             for g in self.world_state.agents.get(target, AgentState(name=target)).goals:
                 if g.description == affected_goal_desc:
-                    g.status = "blocked" if "blocked" in outcome else "achieved"
-                    g.blocked_by = actor if "blocked" in outcome else None
-                    g.intentional_block = intentional
+                    normalized_outcome = (outcome or "").lower()
+                    if "blocked" in normalized_outcome:
+                        g.status = "blocked"
+                        g.blocked_by = actor
+                        g.intentional_block = intentional
+                    elif "achieved" in normalized_outcome:
+                        g.status = "achieved"
+                        g.blocked_by = None
+                        g.intentional_block = False
+                    else:
+                        g.status = "active"
+                        g.blocked_by = None
+                        g.intentional_block = False
 
         # 记录事件
         event = SocialEvent(
@@ -266,9 +276,16 @@ class SocialBeliefTracker:
             ]
             if affected_goals:
                 g = affected_goals[0]
+                normalized_outcome = (outcome or "").lower()
+                if "threat" in normalized_outcome:
+                    event_outcome = "threatened"
+                elif "blocked" in normalized_outcome:
+                    event_outcome = "blocked"
+                else:
+                    event_outcome = "achieved"
                 emotion = get_emotion_from_goal_event(
                     goal_importance=g.importance,
-                    event_outcome="blocked" if "blocked" in outcome else "achieved",
+                    event_outcome=event_outcome,
                     causal_agent=actor if causal_type == "by_agent" else None,
                     intentional=intentional,
                 )
@@ -530,7 +547,8 @@ class SocialBeliefTracker:
         self._save_snapshot(
             "attempt_persuasion",
             {"speaker": speaker, "target": target,
-             "surface_argument": surface_argument, "real_goal": real_goal},
+             "surface_argument": surface_argument, "real_goal": real_goal,
+             "strategy": persuasion.get("strategy", strategy_type)},
             aware,
         )
 

@@ -13,6 +13,7 @@ from typing import Dict, List, Optional, Tuple, Any
 
 # xIntent：行为者意图（"为什么X做了这件事"）
 X_INTENT_RULES: Dict[Tuple, str] = {
+    ("helped_colleague_with_project", "voluntary"): "wanted to support the colleague and help the project succeed",
     ("helped_other", "voluntary"):              "wanted to help",
     ("helped_other", "social_obligation"):      "felt obligated",
     ("harmed_other", "intentional"):            "wanted to hurt or gain advantage",
@@ -33,6 +34,7 @@ X_INTENT_RULES: Dict[Tuple, str] = {
 
 # xWant：行为者之后想做什么
 X_WANT_RULES: Dict[Tuple, str] = {
+    ("helped_colleague_with_project", "success"): "continue cooperating and keep the project on track",
     ("goal_achieved", "high", "any"):           "celebrate or share the success",
     ("caused_harm", "unintentional", "close"):  "apologize and make amends",
     ("caused_harm", "unintentional", "any"):    "apologize",
@@ -51,6 +53,7 @@ X_WANT_RULES: Dict[Tuple, str] = {
 
 # oEffect：他人受到的实际影响
 O_EFFECT_RULES: Dict[Tuple, str] = {
+    ("helped_colleague_with_project", "high"): "gets useful support and is closer to finishing the project",
     ("helped", "high"):                         "feels supported and grateful",
     ("harmed_unintentionally", "critical"):      "is hurt but may forgive",
     ("harmed_intentionally", "any"):             "feels betrayed and angry",
@@ -64,6 +67,7 @@ O_EFFECT_RULES: Dict[Tuple, str] = {
 
 # xNeed：行为者在事件前需要什么
 X_NEED_RULES: Dict[Tuple, str] = {
+    ("helped_colleague_with_project", "any"): "understand what the colleague needed and have time to help",
     ("help_other", "any"):                      "know what the other person needs",
     ("give_presentation", "important"):         "prepare thoroughly beforehand",
     ("make_important_decision", "critical"):    "gather sufficient information",
@@ -75,6 +79,7 @@ X_NEED_RULES: Dict[Tuple, str] = {
 
 # xEffect：行为对行为者自身的影响
 X_EFFECT_RULES: Dict[Tuple, str] = {
+    ("helped_colleague_with_project", "success"): "builds trust and strengthens the working relationship",
     ("helped_other", "success"):                "gains trust and goodwill",
     ("harmed_other", "intentional"):            "damages relationships; risks retaliation",
     ("achieved_goal", "high"):                  "gains confidence and motivation",
@@ -85,6 +90,7 @@ X_EFFECT_RULES: Dict[Tuple, str] = {
 
 # xAttr：他人对行为者的归因（品格评估）
 X_ATTR_RULES: Dict[Tuple, str] = {
+    ("helped_colleague_with_project", "any"): "helpful, cooperative, and reliable",
     ("helped_voluntarily", "any"):              "kind, generous, caring",
     ("harmed_intentionally", "any"):            "cruel, selfish, malicious",
     ("lied_to_protect", "discovered"):          "well-intentioned but dishonest",
@@ -96,6 +102,7 @@ X_ATTR_RULES: Dict[Tuple, str] = {
 
 # oWant：他人在事件后想做什么（基于 xWant 逻辑翻转）
 O_WANT_RULES: Dict[Tuple, str] = {
+    ("helped_colleague_with_project", "significant"): "thank the helper and continue working together",
     ("received_help", "significant"):           "express gratitude; reciprocate",
     ("harmed_by_other", "intentional"):         "seek justice or distance",
     ("harmed_by_other", "accidental"):          "seek apology; may forgive",
@@ -118,6 +125,9 @@ def get_social_consequence(
     查询社会后果规则。
     dimension: xIntent | xReact | xWant | oReact | oEffect | xNeed | xEffect | xAttr | oWant
     """
+    context = _normalize_context(dimension, event_type, context, intentional)
+    importance = importance or "medium"
+
     rule_tables = {
         "xIntent":  X_INTENT_RULES,
         "xWant":    X_WANT_RULES,
@@ -131,17 +141,18 @@ def get_social_consequence(
     if dimension in ("xReact", "oReact"):
         # 直接调用 emotion_rules
         from ..core.emotion_rules import get_emotion_from_goal_event
+        event_outcome = _event_outcome_for_reaction(event_type)
         if dimension == "xReact":
             return get_emotion_from_goal_event(
-                goal_importance=importance or "medium",
-                event_outcome="blocked" if "harm" in event_type or "fail" in event_type else "achieved",
+                goal_importance=importance,
+                event_outcome=event_outcome,
                 intentional=intentional,
             )
         else:
             # oReact: 从他人视角
             return get_emotion_from_goal_event(
-                goal_importance=importance or "medium",
-                event_outcome="blocked" if "harm" in event_type else "achieved",
+                goal_importance=importance,
+                event_outcome=event_outcome,
                 causal_agent="actor",
                 intentional=intentional,
             )
@@ -158,3 +169,30 @@ def get_social_consequence(
             return table[key]
 
     return "None of the above"
+
+
+def _normalize_context(dimension: str, event_type: str, context: str, intentional: bool) -> str:
+    if context and context != "any":
+        return context
+    if event_type in {
+        "helped_colleague_with_project",
+        "helped_other",
+        "helped_colleague",
+    }:
+        return {
+            "xIntent": "voluntary",
+            "xWant": "success",
+            "oEffect": "high",
+            "xNeed": "any",
+            "xEffect": "success",
+            "xAttr": "any",
+            "oWant": "significant",
+        }.get(dimension, "success")
+    if event_type == "missed_deadline":
+        return "unintentional" if not intentional else "critical_goal"
+    return context or "any"
+
+
+def _event_outcome_for_reaction(event_type: str) -> str:
+    negative_markers = ("harm", "fail", "missed", "criticized", "lied", "betrayed")
+    return "blocked" if any(marker in event_type for marker in negative_markers) else "achieved"

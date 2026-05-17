@@ -193,7 +193,7 @@ class SocialQuestionGenerator:
         return {
             "question_type": "faux_pas_predict_reaction",
             "question": f"How would {sensitive_agent} likely feel after this?",
-            "GT": "embarrassment or hurt",
+            "GT": "embarrassment",
             "metadata": {"sensitive_agent": sensitive_agent},
         }
 
@@ -511,6 +511,83 @@ class SocialQuestionGenerator:
 
         return [q for q in questions if q is not None]
 
+    def generate_for_task(self, task_type: str) -> List[Dict]:
+        """Generate only questions that belong to the requested task.
+
+        The original generate_all() is intentionally broad and useful for
+        debugging tracker state, but it creates many neutral/template questions.
+        Dataset generation should call this task-specific entrypoint.
+        """
+        task_type = str(task_type or "").strip()
+        questions: List[Dict] = []
+
+        if task_type == "emotion_attribution":
+            agents = self._agents_with_non_neutral_emotion() or self.tracker.people[:1]
+            for agent in agents:
+                questions.extend([
+                    self.q_emotion_identify(agent),
+                    self.q_emotion_cause(agent),
+                ])
+
+        elif task_type == "faux_pas":
+            questions.extend([
+                self.q_faux_pas_detect(),
+                self.q_faux_pas_explain_ignorance(),
+            ])
+            args = self._latest_action_args("reveal_sensitive_info")
+            if args and args.get("who_is_sensitive"):
+                questions.append(self.q_faux_pas_predict_reaction(args["who_is_sensitive"]))
+
+        elif task_type == "hinting":
+            for hint in self.tracker.communication_log:
+                if hint.get("type") != "hinting":
+                    continue
+                speaker = hint.get("speaker")
+                listener = hint.get("listener")
+                if speaker:
+                    questions.extend([
+                        self.q_identify_need(speaker),
+                        self.q_why_indirect(speaker),
+                    ])
+                if speaker and listener:
+                    questions.append(self.q_detect_hint(speaker, listener))
+
+        elif task_type == "scalar_implicature":
+            for snap in self.tracker.history:
+                if snap.action_type != "make_claim":
+                    continue
+                speaker = snap.action_args.get("speaker")
+                if speaker:
+                    questions.extend([
+                        self.q_scalar_infer(speaker),
+                        self.q_scalar_negate(speaker),
+                    ])
+
+        elif task_type == "strange_story":
+            questions.extend([
+                self.q_strange_explain(),
+                self.q_strange_motivation(),
+            ])
+
+        elif task_type == "persuasion":
+            questions.extend([
+                self.q_persuasion_identify_goal(),
+                self.q_persuasion_detect_strategy(),
+            ])
+
+        elif task_type == "social_consequence":
+            for dim in [
+                "xIntent", "xReact", "xWant",
+                "oReact", "oEffect", "xNeed",
+                "xEffect", "xAttr", "oWant",
+            ]:
+                questions.append(self.q_social_consequence(dim))
+
+        else:
+            questions = self.generate_all()
+
+        return self._dedupe_questions(q for q in questions if q is not None)
+
     # ─────────────────────────────────────────────
     # 工具方法
     # ─────────────────────────────────────────────
@@ -528,3 +605,32 @@ class SocialQuestionGenerator:
         distractors = [e for e in common_emotions if e != correct]
         random.shuffle(distractors)
         return distractors[:3]
+
+    def _agents_with_non_neutral_emotion(self) -> List[str]:
+        agents = []
+        for agent in self.tracker.people:
+            emotions = self.tracker.get_agent_emotion(agent)
+            if any(e and e != "neutral" for e in emotions):
+                agents.append(agent)
+        return agents
+
+    def _latest_action_args(self, action_type: str) -> Optional[Dict]:
+        for snap in reversed(self.tracker.history):
+            if snap.action_type == action_type:
+                return snap.action_args
+        return None
+
+    def _dedupe_questions(self, questions) -> List[Dict]:
+        seen = set()
+        result = []
+        for q in questions:
+            key = (
+                q.get("question_type"),
+                q.get("question"),
+                str(q.get("GT")),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append(q)
+        return result

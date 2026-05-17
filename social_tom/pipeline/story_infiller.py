@@ -26,9 +26,12 @@ class SocialStoryInfiller:
         if not tracker.story_script:
             return "No social events recorded."
         scenario = (context or {}).get("scenario", "")
+        scene_theme = (context or {}).get("scene_theme", "")
         parts = []
         if scenario:
             parts.append(f"Setting: {scenario}.")
+        if scene_theme:
+            parts.append(f"Theme: {scene_theme}.")
         parts.extend(tracker.story_script)
         return " ".join(parts)
 
@@ -36,6 +39,10 @@ class SocialStoryInfiller:
         script_text = "\n".join(f"- {s}" for s in tracker.story_script)
         people = ", ".join(tracker.people)
         scenario = (context or {}).get("scenario", "a social setting")
+        scene_theme = (context or {}).get("scene_theme", "")
+        topic_pool = (context or {}).get("topic_pool", [])
+        cultural_background = (context or {}).get("cultural_background", "")
+        variant = (context or {}).get("story_variant", "")
 
         cue_instruction = ""
         if self.cue_mode:
@@ -47,9 +54,13 @@ class SocialStoryInfiller:
 
         prompt = (
             f"Rewrite these events as a natural narrative. "
-            f"Characters: {people}. Setting: {scenario}.\n\n"
+            f"Characters: {people}. Setting: {scenario}. "
+            f"Theme: {scene_theme}. Variant: {variant}. "
+            f"Cultural background: {cultural_background}. "
+            f"Key topics: {', '.join(topic_pool)}.\n\n"
             f"Events:\n{script_text}\n\n"
-            f"Write in third person, past tense. Keep all facts accurate.{cue_instruction}"
+            f"Write in third person, past tense. Keep all facts accurate. "
+            f"Use concrete details and avoid sounding like a template.{cue_instruction}"
         )
 
         try:
